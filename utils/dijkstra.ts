@@ -290,3 +290,45 @@ function buildTurnByTurnSteps(
 
   return steps;
 }
+
+/**
+ * Builds a natural spoken sentence for Navi AI combining floor info and key turns.
+ */
+export function buildAiSpokenRoute(
+  result: NavigationResult,
+  lang: Language = 'en'
+): string {
+  const destRoom = ROOM_MAP[result.destination];
+  const destName = destRoom.shortLabel[lang];
+  const floorName = destRoom.floorLabel[lang];
+
+  if (result.start === result.destination) {
+    return lang === 'kn'
+      ? `ನೀವು ಈಗಾಗಲೇ ${destName} ನಲ್ಲಿಯೇ ಇದ್ದೀರಿ!`
+      : `You are already at ${destName}!`;
+  }
+
+  const moveSteps = result.steps.filter(
+    (s) => s.action !== 'start' && s.action !== 'arrive'
+  );
+
+  if (lang === 'kn') {
+    const clauses = moveSteps.map((step) => {
+      if (step.action === 'straight') return `ನೇರವಾಗಿ ${step.distance} ಮೀಟರ್ ನಡೆಯಿರಿ`;
+      if (step.action === 'left') return `ಎಡಕ್ಕೆ ತಿರುಗಿ ${step.distance} ಮೀಟರ್ ನಡೆಯಿರಿ`;
+      if (step.action === 'right') return `ಬಲಕ್ಕೆ ತಿರುಗಿ ${step.distance} ಮೀಟರ್ ನಡೆಯಿರಿ`;
+      return `ಹಿಂದಕ್ಕೆ ತಿರುಗಿ ${step.distance} ಮೀಟರ್ ನಡೆಯಿರಿ`;
+    });
+    return `${destName} ${floorName} ಯಲ್ಲಿದೆ, ${clauses.join(', ನಂತರ ')}. ಒಟ್ಟು ದೂರ ${result.totalDistance} ಮೀಟರ್.`;
+  }
+
+  const clauses = moveSteps.map((step) => {
+    if (step.action === 'straight') return `go straight ${step.distance} meters`;
+    if (step.action === 'left') return `turn left and walk ${step.distance} meters`;
+    if (step.action === 'right') return `turn right and walk ${step.distance} meters`;
+    return `turn around and walk ${step.distance} meters`;
+  });
+
+  return `${destName} is on ${floorName}, ${clauses.join(', then ')}. Total distance is ${result.totalDistance} meters.`;
+}
+

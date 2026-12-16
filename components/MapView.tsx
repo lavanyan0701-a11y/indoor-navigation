@@ -4,11 +4,14 @@ import React, { useState } from 'react';
 import {
   Bath,
   BookOpen,
+  Briefcase,
   Coffee,
   Compass,
   DoorOpen,
   FlaskConical,
   GraduationCap,
+  Landmark,
+  LogOut,
   MapPin,
   Users,
 } from 'lucide-react';
@@ -27,6 +30,8 @@ interface MapViewProps {
   destination: RoomId | null;
   path: NodeId[];
   language: Language;
+  livePosition: { x: number; y: number } | null;
+  isNavigating: boolean;
   onSelectRoom: (roomId: RoomId) => void;
 }
 
@@ -44,8 +49,8 @@ function RoomSvgIcon({
   const props = {
     x,
     y,
-    width: 18,
-    height: 18,
+    width: 17,
+    height: 17,
     color,
     strokeWidth: 2.2,
   };
@@ -53,6 +58,8 @@ function RoomSvgIcon({
   switch (type) {
     case 'entrance':
       return <DoorOpen {...props} />;
+    case 'exit':
+      return <LogOut {...props} />;
     case 'classroom':
       return <GraduationCap {...props} />;
     case 'lab':
@@ -61,6 +68,10 @@ function RoomSvgIcon({
       return <BookOpen {...props} />;
     case 'staff':
       return <Users {...props} />;
+    case 'principal':
+      return <Briefcase {...props} />;
+    case 'auditorium':
+      return <Landmark {...props} />;
     case 'washroom':
       return <Bath {...props} />;
     case 'canteen':
@@ -71,9 +82,9 @@ function RoomSvgIcon({
 function getDoorRect(room: RoomInfo) {
   const { x, y, side } = room.door;
   if (side === 'top' || side === 'bottom') {
-    return { x: x - 14, y: y - 4, width: 28, height: 8 };
+    return { x: x - 13, y: y - 4, width: 26, height: 8 };
   }
-  return { x: x - 4, y: y - 14, width: 8, height: 28 };
+  return { x: x - 4, y: y - 13, width: 8, height: 26 };
 }
 
 export default function MapView({
@@ -81,6 +92,8 @@ export default function MapView({
   destination,
   path,
   language,
+  livePosition,
+  isNavigating,
   onSelectRoom,
 }: MapViewProps) {
   const [hoveredRoom, setHoveredRoom] = useState<RoomId | null>(null);
@@ -94,7 +107,6 @@ export default function MapView({
     .filter(Boolean)
     .join(' ');
 
-  // Compute directional arrows along each segment >= 26px long
   const segmentArrows: {
     key: string;
     x: number;
@@ -112,7 +124,6 @@ export default function MapView({
     if (len < 28) continue;
 
     const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-    // Place 1 arrow for shorter segments, 2 arrows for long corridors
     const fractions = len > 130 ? [0.35, 0.7] : [0.5];
     fractions.forEach((frac, idx) => {
       segmentArrows.push({
@@ -125,6 +136,7 @@ export default function MapView({
   }
 
   const startNode = startLocation ? GRAPH_NODES[startLocation] : null;
+  const blueDotPos = livePosition ?? (startNode ? { x: startNode.x, y: startNode.y } : null);
   const destNode = destination ? GRAPH_NODES[destination] : null;
 
   return (
@@ -136,13 +148,20 @@ export default function MapView({
             <Compass className="h-4 w-4" />
           </span>
           <div>
-            <h2 className="text-sm sm:text-base font-bold text-slate-900">
-              {t.appSubtitle}
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                {t.appSubtitle}
+              </h2>
+              {isNavigating && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white animate-pulse">
+                  ● {t.navRunningLabel}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500">
               {language === 'en'
-                ? 'Tap any room on the floor plan to set destination'
-                : 'ಗಮ್ಯಸ್ಥಾನವನ್ನು ಆರಿಸಲು ನಕ್ಷೆಯ ಮೇಲಿನ ಯಾವುದೇ ಕೊಠಡಿಯನ್ನು ಒತ್ತಿ'}
+                ? 'Tap any room on the floor plan to navigate'
+                : 'ಮಾರ್ಗವನ್ನು ನೋಡಲು ನಕ್ಷೆಯ ಮೇಲಿನ ಯಾವುದೇ ಕೊಠಡಿಯನ್ನು ಒತ್ತಿ'}
             </p>
           </div>
         </div>
@@ -167,10 +186,10 @@ export default function MapView({
       {/* Responsive 2D Architectural SVG Map */}
       <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 via-blue-50/30 to-slate-100">
         <svg
-          viewBox="0 0 900 555"
+          viewBox="0 0 960 600"
           className="h-auto w-full select-none"
           role="img"
-          aria-label="CSE Block Ground Floor 2D Indoor Map"
+          aria-label="CSE Block Interactive 2D Indoor Map"
         >
           <defs>
             <pattern
@@ -191,29 +210,28 @@ export default function MapView({
             </filter>
           </defs>
 
-          {/* Subtle Blueprint Background */}
-          <rect x="0" y="0" width="900" height="555" fill="url(#floorGrid)" />
+          <rect x="0" y="0" width="960" height="600" fill="url(#floorGrid)" />
 
           {/* Building Outer Slab */}
           <rect
-            x="14"
+            x="10"
             y="10"
-            width="872"
-            height="532"
+            width="940"
+            height="580"
             rx="22"
             fill="#ffffff"
-            fillOpacity="0.82"
+            fillOpacity="0.85"
             stroke="#cbd5e1"
             strokeWidth="2.5"
           />
 
-          {/* Corridors (Walkable Zones) */}
+          {/* Corridors */}
           <g>
             {/* North Corridor */}
             <rect
-              x="155"
-              y="125"
-              width="590"
+              x="160"
+              y="135"
+              width="735"
               height="50"
               rx="10"
               fill="#eff6ff"
@@ -222,9 +240,9 @@ export default function MapView({
             />
             {/* South Main Corridor */}
             <rect
-              x="155"
-              y="345"
-              width="590"
+              x="160"
+              y="400"
+              width="630"
               height="50"
               rx="10"
               fill="#eff6ff"
@@ -233,10 +251,10 @@ export default function MapView({
             />
             {/* West Corridor */}
             <rect
-              x="155"
-              y="125"
+              x="160"
+              y="135"
               width="50"
-              height="270"
+              height="315"
               rx="10"
               fill="#eff6ff"
               stroke="#bfdbfe"
@@ -244,10 +262,10 @@ export default function MapView({
             />
             {/* East Corridor */}
             <rect
-              x="695"
-              y="125"
+              x="740"
+              y="135"
               width="50"
-              height="270"
+              height="315"
               rx="10"
               fill="#eff6ff"
               stroke="#bfdbfe"
@@ -255,83 +273,77 @@ export default function MapView({
             />
             {/* Central Atrium Walkway */}
             <rect
-              x="425"
-              y="125"
+              x="385"
+              y="135"
               width="50"
-              height="270"
+              height="315"
               rx="8"
               fill="#eff6ff"
               stroke="#bfdbfe"
               strokeWidth="1.5"
             />
-            {/* Entrance Foyer Stem */}
-            <rect
-              x="425"
-              y="390"
-              width="50"
-              height="60"
-              fill="#eff6ff"
-            />
+            {/* Entrance & Exit Foyer Stems */}
+            <rect x="385" y="445" width="50" height="50" fill="#eff6ff" />
+            <rect x="523" y="445" width="50" height="50" fill="#eff6ff" />
 
             {/* Corridor Centerline Guidelines */}
-            <line x1="180" y1="150" x2="720" y2="150" stroke="#cbd5e1" strokeWidth="1.2" strokeDasharray="5 5" />
-            <line x1="180" y1="370" x2="720" y2="370" stroke="#cbd5e1" strokeWidth="1.2" strokeDasharray="5 5" />
-            <line x1="180" y1="150" x2="180" y2="370" stroke="#cbd5e1" strokeWidth="1.2" strokeDasharray="5 5" />
-            <line x1="450" y1="150" x2="450" y2="445" stroke="#cbd5e1" strokeWidth="1.2" strokeDasharray="5 5" />
-            <line x1="720" y1="150" x2="720" y2="370" stroke="#cbd5e1" strokeWidth="1.2" strokeDasharray="5 5" />
+            <line x1="185" y1="160" x2="865" y2="160" stroke="#cbd5e1" strokeWidth="1.2" strokeDasharray="5 5" />
+            <line x1="185" y1="425" x2="765" y2="425" stroke="#cbd5e1" strokeWidth="1.2" strokeDasharray="5 5" />
+            <line x1="185" y1="160" x2="185" y2="425" stroke="#cbd5e1" strokeWidth="1.2" strokeDasharray="5 5" />
+            <line x1="410" y1="160" x2="410" y2="490" stroke="#cbd5e1" strokeWidth="1.2" strokeDasharray="5 5" />
+            <line x1="765" y1="160" x2="765" y2="425" stroke="#cbd5e1" strokeWidth="1.2" strokeDasharray="5 5" />
 
-            {/* Corridor Labels */}
-            <text x="585" y="154" textAnchor="middle" className="fill-slate-400 text-[10px] font-semibold tracking-wide uppercase">
+            <text x="580" y="164" textAnchor="middle" className="fill-slate-400 text-[10px] font-semibold tracking-wide uppercase">
               {t.corridorLabels.northWing}
             </text>
-            <text x="360" y="374" textAnchor="middle" className="fill-slate-400 text-[10px] font-semibold tracking-wide uppercase">
+            <text x="580" y="429" textAnchor="middle" className="fill-slate-400 text-[10px] font-semibold tracking-wide uppercase">
               {t.corridorLabels.mainSouth}
             </text>
           </g>
 
-          {/* Two Inner Open Courtyards (Decorative Non-Room Zones) */}
+          {/* Two Inner Open Courtyards */}
           <g>
             <rect
-              x="222"
-              y="192"
-              width="186"
-              height="136"
+              x="224"
+              y="204"
+              width="144"
+              height="176"
               rx="16"
               fill="#f0fdf4"
               stroke="#bbf7d0"
               strokeWidth="1.5"
               strokeDasharray="6 4"
             />
-            <circle cx="270" cy="242" r="16" fill="#dcfce7" />
-            <circle cx="270" cy="242" r="9" fill="#86efac" />
-            <circle cx="360" cy="278" r="14" fill="#dcfce7" />
-            <circle cx="360" cy="278" r="8" fill="#86efac" />
-            <text x="315" y="264" textAnchor="middle" className="fill-emerald-700/70 text-[11px] font-semibold">
+            <circle cx="265" cy="255" r="15" fill="#dcfce7" />
+            <circle cx="265" cy="255" r="8" fill="#86efac" />
+            <circle cx="330" cy="330" r="14" fill="#dcfce7" />
+            <circle cx="330" cy="330" r="8" fill="#86efac" />
+            <text x="296" y="295" textAnchor="middle" className="fill-emerald-700/70 text-[10.5px] font-semibold">
               {t.courtyardLabel}
             </text>
 
             <rect
-              x="492"
-              y="192"
-              width="186"
-              height="136"
+              x="454"
+              y="204"
+              width="268"
+              height="176"
               rx="16"
               fill="#f0fdf4"
               stroke="#bbf7d0"
               strokeWidth="1.5"
               strokeDasharray="6 4"
             />
-            <circle cx="540" cy="278" r="14" fill="#dcfce7" />
-            <circle cx="540" cy="278" r="8" fill="#86efac" />
-            <circle cx="630" cy="242" r="16" fill="#dcfce7" />
-            <circle cx="630" cy="242" r="9" fill="#86efac" />
-            <text x="585" y="264" textAnchor="middle" className="fill-emerald-700/70 text-[11px] font-semibold">
+            <circle cx="515" cy="325" r="16" fill="#dcfce7" />
+            <circle cx="515" cy="325" r="9" fill="#86efac" />
+            <circle cx="655" cy="255" r="17" fill="#dcfce7" />
+            <circle cx="655" cy="255" r="9" fill="#86efac" />
+            <text x="588" y="295" textAnchor="middle" className="fill-emerald-700/70 text-[11px] font-semibold">
               {t.courtyardLabel}
             </text>
           </g>
 
           {/* North Compass Rose */}
-          <g transform="translate(845, 488)">
+          <g transform="translate(895, 535)">
             <circle cx="0" cy="0" r="18" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.5" />
             <polygon points="0,-12 4,2 0,-1 -4,2" fill="#2563eb" />
             <polygon points="0,12 4,-2 0,1 -4,-2" fill="#94a3b8" />
@@ -340,7 +352,7 @@ export default function MapView({
             </text>
           </g>
 
-          {/* 10 Rooms */}
+          {/* All 15 Rooms */}
           {ROOMS.map((room) => {
             const isStart = startLocation === room.id;
             const isDest = destination === room.id;
@@ -356,7 +368,7 @@ export default function MapView({
                 onClick={() => onSelectRoom(room.id)}
                 onMouseEnter={() => setHoveredRoom(room.id)}
                 onMouseLeave={() => setHoveredRoom(null)}
-                className="cursor-pointer transition-opacity"
+                className="cursor-pointer"
                 role="button"
                 tabIndex={0}
                 aria-label={room.name[language]}
@@ -367,7 +379,6 @@ export default function MapView({
                   }
                 }}
               >
-                {/* Selection Outer Glow */}
                 {(isStart || isDest) && (
                   <rect
                     x={room.box.x - 4}
@@ -379,24 +390,22 @@ export default function MapView({
                     stroke={isDest ? '#e11d48' : '#2563eb'}
                     strokeWidth="3"
                     strokeDasharray={isDest ? 'none' : '6 3'}
-                    opacity="0.85"
+                    opacity="0.9"
                   />
                 )}
 
-                {/* Room Box */}
                 <rect
                   x={room.box.x}
                   y={room.box.y}
                   width={room.box.width}
                   height={room.box.height}
-                  rx="14"
+                  rx="13"
                   fill={isHovered || isDest || isStart ? room.colors.hoverFill : room.colors.fill}
                   stroke={room.colors.stroke}
                   strokeWidth={isHovered || isDest || isStart ? 2.6 : 1.8}
                   filter="url(#cardShadow)"
                 />
 
-                {/* Doorway Connector */}
                 <rect
                   x={door.x}
                   y={door.y}
@@ -408,37 +417,40 @@ export default function MapView({
                   strokeWidth="1.5"
                 />
 
-                {/* Icon Badge */}
-                <circle
-                  cx={cx}
-                  cy={cy - 12}
-                  r="16"
-                  fill={room.colors.iconBg}
-                />
+                <circle cx={cx} cy={cy - 12} r="15" fill={room.colors.iconBg} />
                 <RoomSvgIcon
                   type={room.icon}
-                  x={cx - 9}
-                  y={cy - 21}
+                  x={cx - 8.5}
+                  y={cy - 20.5}
                   color={room.colors.iconColor}
                 />
 
-                {/* Room Label */}
                 <text
                   x={cx}
-                  y={cy + 20}
+                  y={cy + 18}
                   textAnchor="middle"
-                  className="fill-slate-900 text-[12.5px] font-bold pointer-events-none"
+                  className="fill-slate-900 text-[11.5px] font-bold pointer-events-none"
                 >
                   {label}
                 </text>
+
+                {room.id === 'library' && (
+                  <text
+                    x={cx}
+                    y={cy + 32}
+                    textAnchor="middle"
+                    className="fill-emerald-800 text-[9.5px] font-extrabold pointer-events-none"
+                  >
+                    {room.floorLabel[language]}
+                  </text>
+                )}
               </g>
             );
           })}
 
-          {/* Dijkstra Shortest Path Line + Animated Dotted Overlay + Arrows */}
+          {/* Dijkstra Shortest Path + Animated Dotted Line + Arrows */}
           {path.length >= 2 && (
             <g className="pointer-events-none">
-              {/* Soft Blue Glow */}
               <polyline
                 points={pathPoints}
                 fill="none"
@@ -448,7 +460,6 @@ export default function MapView({
                 strokeLinejoin="round"
                 opacity="0.55"
               />
-              {/* Solid Track */}
               <polyline
                 points={pathPoints}
                 fill="none"
@@ -458,7 +469,6 @@ export default function MapView({
                 strokeLinejoin="round"
                 opacity="0.3"
               />
-              {/* Animated Dotted/Dashed Line */}
               <polyline
                 points={pathPoints}
                 fill="none"
@@ -470,7 +480,6 @@ export default function MapView({
                 className="animate-dash-flow"
               />
 
-              {/* Directional Arrows along segments */}
               {segmentArrows.map((arrow) => (
                 <g
                   key={arrow.key}
@@ -490,7 +499,7 @@ export default function MapView({
             </g>
           )}
 
-          {/* Destination Marker Pin */}
+          {/* Destination Pin */}
           {destNode && destination !== startLocation && (
             <g transform={`translate(${destNode.x}, ${destNode.y})`} className="pointer-events-none">
               <circle cx="0" cy="0" r="15" fill="#ffe4e6" opacity="0.85" />
@@ -506,25 +515,20 @@ export default function MapView({
                   stroke="#ffffff"
                   strokeWidth="1.5"
                 />
-                <text
-                  x="0"
-                  y="2"
-                  textAnchor="middle"
-                  className="fill-white text-[10px] font-bold"
-                >
+                <text x="0" y="2" textAnchor="middle" className="fill-white text-[10px] font-bold">
                   {t.destinationBadge}
                 </text>
               </g>
             </g>
           )}
 
-          {/* "You are here" Pulsing Blue Dot */}
-          {startNode && (
-            <g transform={`translate(${startNode.x}, ${startNode.y})`} className="pointer-events-none">
+          {/* Live Moving "You are here" Blue Dot */}
+          {blueDotPos && (
+            <g transform={`translate(${blueDotPos.x}, ${blueDotPos.y})`} className="pointer-events-none">
               <circle
                 cx="0"
                 cy="0"
-                r="14"
+                r="15"
                 fill="#3b82f6"
                 opacity="0.45"
                 className="animate-pulse-ring"
@@ -532,12 +536,12 @@ export default function MapView({
               <circle
                 cx="0"
                 cy="0"
-                r="9"
+                r="9.5"
                 fill="#2563eb"
                 stroke="#ffffff"
                 strokeWidth="3"
               />
-              <g transform={`translate(0, ${startNode.y > 460 ? -24 : 24})`}>
+              <g transform={`translate(0, ${blueDotPos.y > 500 ? -24 : 24})`}>
                 <rect
                   x="-46"
                   y="-10"
@@ -548,12 +552,7 @@ export default function MapView({
                   stroke="#ffffff"
                   strokeWidth="1.5"
                 />
-                <text
-                  x="0"
-                  y="3"
-                  textAnchor="middle"
-                  className="fill-white text-[10px] font-bold"
-                >
+                <text x="0" y="3" textAnchor="middle" className="fill-white text-[10px] font-bold">
                   {t.youAreHere}
                 </text>
               </g>

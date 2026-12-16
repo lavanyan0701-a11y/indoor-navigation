@@ -9,9 +9,11 @@ import {
   CornerUpRight,
   Flag,
   Navigation,
+  Play,
   QrCode,
   RotateCcw,
   Route,
+  Square,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -23,6 +25,11 @@ interface DirectionsPanelProps {
   hasStart: boolean;
   hasDestination: boolean;
   language: Language;
+  isNavigating: boolean;
+  navProgress: number;
+  hasArrived: boolean;
+  onStartNavigation: () => void;
+  onStopNavigation: () => void;
   onScanQrPrompt: () => void;
 }
 
@@ -48,6 +55,11 @@ export default function DirectionsPanel({
   hasStart,
   hasDestination,
   language,
+  isNavigating,
+  navProgress,
+  hasArrived,
+  onStartNavigation,
+  onStopNavigation,
   onScanQrPrompt,
 }: DirectionsPanelProps) {
   const t = translations[language];
@@ -65,7 +77,6 @@ export default function DirectionsPanel({
     setActiveStepIdx(null);
   };
 
-  // Stop speaking when route or language changes
   useEffect(() => {
     stopSpeech();
     setTtsError(null);
@@ -90,7 +101,7 @@ export default function DirectionsPanel({
       : `${mins} ${t.minutesUnit}`;
   };
 
-  const handleSpeakDirections = () => {
+  const handleVoiceGuide = () => {
     if (!result || result.steps.length === 0) return;
 
     if (isSpeaking) {
@@ -123,9 +134,7 @@ export default function DirectionsPanel({
       }
 
       setActiveStepIdx(idx);
-      const utterance = new SpeechSynthesisUtterance(
-        `${idx + 1}. ${result.steps[idx].text}`
-      );
+      const utterance = new SpeechSynthesisUtterance(result.steps[idx].text);
       utterance.lang = language === 'kn' ? 'kn-IN' : 'en-IN';
       if (preferredVoice) {
         utterance.voice = preferredVoice;
@@ -149,6 +158,19 @@ export default function DirectionsPanel({
     speakStep(0);
   };
 
+  // Highlight step synced to live dot progress when not speaking
+  const liveStepIdx =
+    isNavigating && result && result.steps.length > 0
+      ? Math.min(
+          result.steps.length - 1,
+          Math.floor(navProgress * (result.steps.length - 1))
+        )
+      : hasArrived && result
+        ? result.steps.length - 1
+        : null;
+
+  const highlightedStepIdx = activeStepIdx ?? liveStepIdx;
+
   return (
     <div className="flex flex-col rounded-3xl border border-blue-100 bg-white p-4 sm:p-5 shadow-lg shadow-blue-900/5">
       {/* Header */}
@@ -168,7 +190,7 @@ export default function DirectionsPanel({
         </div>
       </div>
 
-      {/* Empty / Incomplete Selection State */}
+      {/* Empty State */}
       {(!hasStart || !hasDestination || !result) && (
         <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-blue-100 bg-blue-50/40 px-4 py-8 text-center">
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-100 text-blue-600">
@@ -191,7 +213,7 @@ export default function DirectionsPanel({
         </div>
       )}
 
-      {/* Active Route Details */}
+      {/* Active Route */}
       {hasStart && hasDestination && result && (
         <div className="space-y-4">
           {/* Distance & Time Cards */}
@@ -215,33 +237,81 @@ export default function DirectionsPanel({
                 <span>{t.estimatedTime}</span>
               </div>
               <p className="mt-1 text-xl sm:text-2xl font-extrabold text-slate-900">
-                {result.totalDistance === 0 ? '0 ' + t.secondsUnit : formatTime(result.estimatedSeconds)}
+                {result.totalDistance === 0
+                  ? '0 ' + t.secondsUnit
+                  : formatTime(result.estimatedSeconds)}
               </p>
             </div>
           </div>
 
-          {/* Speak Directions Button */}
-          <button
-            type="button"
-            onClick={handleSpeakDirections}
-            className={`flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-bold shadow-sm transition active:scale-[0.99] ${
-              isSpeaking
-                ? 'bg-rose-600 text-white hover:bg-rose-700'
-                : 'bg-blue-600 text-white hover:bg-blue-700'
-            }`}
-          >
-            {isSpeaking ? (
-              <>
-                <VolumeX className="h-4 w-4" />
-                <span>{t.stopSpeakingBtn}</span>
-              </>
-            ) : (
-              <>
-                <Volume2 className="h-4 w-4" />
-                <span>{t.speakDirectionsBtn}</span>
-              </>
+          {/* Action Buttons: Start Navigation (Live Blue Dot) + Start Voice Guide */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {result.totalDistance > 0 && (
+              <button
+                type="button"
+                onClick={isNavigating ? onStopNavigation : onStartNavigation}
+                className={`flex items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-extrabold shadow-sm transition active:scale-[0.98] ${
+                  isNavigating
+                    ? 'bg-amber-500 text-white hover:bg-amber-600'
+                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                }`}
+              >
+                {isNavigating ? (
+                  <>
+                    <Square className="h-4 w-4 fill-current" />
+                    <span>{t.stopNavBtn}</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-4 w-4 fill-current" />
+                    <span>{t.startNavBtn}</span>
+                  </>
+                )}
+              </button>
             )}
-          </button>
+
+            <button
+              type="button"
+              onClick={handleVoiceGuide}
+              className={`flex items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-extrabold shadow-sm transition active:scale-[0.98] ${
+                result.totalDistance === 0 ? 'sm:col-span-2' : ''
+              } ${
+                isSpeaking
+                  ? 'bg-rose-600 text-white hover:bg-rose-700'
+                  : 'bg-blue-600 text-white hover:bg-blue-700'
+              }`}
+            >
+              {isSpeaking ? (
+                <>
+                  <VolumeX className="h-4 w-4" />
+                  <span>{t.stopSpeakingBtn}</span>
+                </>
+              ) : (
+                <>
+                  <Volume2 className="h-4 w-4" />
+                  <span>{t.speakDirectionsBtn}</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Live Blue Dot Progress Bar */}
+          {(isNavigating || hasArrived) && result.totalDistance > 0 && (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3">
+              <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-emerald-800">
+                <span>
+                  {hasArrived ? t.navArrivedLabel : t.navRunningLabel}
+                </span>
+                <span>{Math.round(navProgress * 100)}%</span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-emerald-100">
+                <div
+                  className="h-full rounded-full bg-emerald-600 transition-all duration-100"
+                  style={{ width: `${Math.round(navProgress * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
 
           {ttsError && (
             <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 border border-rose-200">
@@ -252,12 +322,12 @@ export default function DirectionsPanel({
           {/* Turn-by-Turn Steps List */}
           <ol className="space-y-2.5">
             {result.steps.map((step, index) => {
-              const isSpoken = activeStepIdx === index;
+              const isHighlighted = highlightedStepIdx === index;
               return (
                 <li
                   key={step.id}
                   className={`flex items-start gap-3 rounded-2xl border p-3 transition ${
-                    isSpoken
+                    isHighlighted
                       ? 'border-blue-500 bg-blue-50 shadow-sm ring-2 ring-blue-200'
                       : step.action === 'arrive'
                         ? 'border-emerald-200 bg-emerald-50/60'

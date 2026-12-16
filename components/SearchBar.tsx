@@ -74,6 +74,7 @@ export default function SearchBar({
         return (
           room.name.en.toLowerCase().includes(q) ||
           room.name.kn.toLowerCase().includes(q) ||
+          room.shortLabel.en.toLowerCase().includes(q) ||
           room.aliases.some((alias) => alias.toLowerCase().includes(q))
         );
       })
@@ -176,7 +177,7 @@ export default function SearchBar({
     <div ref={containerRef} className="relative w-full">
       <form onSubmit={handleSubmit} className="relative flex items-center gap-2">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-blue-500" />
+          <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-blue-600" />
           <input
             type="text"
             value={query}
@@ -188,7 +189,7 @@ export default function SearchBar({
             }}
             placeholder={t.searchPlaceholder}
             aria-label={t.searchPlaceholder}
-            className="w-full rounded-2xl border-2 border-blue-100 bg-white py-3 pl-11 pr-10 text-sm sm:text-base font-medium text-slate-800 shadow-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/15"
+            className="w-full rounded-2xl border-2 border-blue-200 bg-white py-3.5 pl-12 pr-10 text-sm sm:text-base font-semibold text-slate-800 shadow-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/15"
           />
           {query && (
             <button
@@ -211,7 +212,7 @@ export default function SearchBar({
           onClick={handleVoiceInput}
           title={t.voiceBtnTitle}
           aria-label={t.voiceBtnTitle}
-          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl font-semibold shadow-sm transition active:scale-95 ${
+          className={`flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl font-semibold shadow-sm transition active:scale-95 ${
             isListening
               ? 'animate-pulse bg-rose-600 text-white ring-4 ring-rose-300'
               : 'bg-blue-600 text-white hover:bg-blue-700'
@@ -225,7 +226,6 @@ export default function SearchBar({
         </button>
       </form>
 
-      {/* Voice Feedback Banner */}
       {voiceFeedback && (
         <div
           className={`mt-2 flex items-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-medium ${
@@ -241,9 +241,8 @@ export default function SearchBar({
         </div>
       )}
 
-      {/* Autocomplete Suggestions Dropdown */}
       {isOpen && filteredRooms.length > 0 && (
-        <div className="absolute left-0 right-14 top-full z-30 mt-2 max-h-64 overflow-y-auto rounded-2xl border border-blue-100 bg-white p-1.5 shadow-xl shadow-blue-900/10">
+        <div className="absolute left-0 right-14 top-full z-30 mt-2 max-h-72 overflow-y-auto rounded-2xl border border-blue-100 bg-white p-1.5 shadow-xl shadow-blue-900/10">
           {filteredRooms.map((room) => (
             <button
               key={room.id}

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Building2,
@@ -15,7 +15,7 @@ import DirectionsPanel from '@/components/DirectionsPanel';
 import GuideCharacter from '@/components/GuideCharacter';
 import MapView from '@/components/MapView';
 import SearchBar from '@/components/SearchBar';
-import { ROOM_MAP, ROOMS, RoomId } from '@/data/floorGraph';
+import { GRAPH_NODES, ROOM_MAP, ROOMS, RoomId } from '@/data/floorGraph';
 import { Language, translations } from '@/data/translations';
 import { findShortestPath } from '@/utils/dijkstra';
 
@@ -27,14 +27,35 @@ export default function HomePage() {
   const [qrSuccessBanner, setQrSuccessBanner] = useState(false);
   const [naviMessage, setNaviMessage] = useState<string | null>(null);
 
+  // Live Blue Dot Navigation state
+  const [isNavigating, setIsNavigating] = useState(false);
+  const [livePosition, setLivePosition] = useState<{ x: number; y: number } | null>(
+    null
+  );
+  const [navProgress, setNavProgress] = useState(0);
+  const [hasArrived, setHasArrived] = useState(false);
+
   const scanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const animFrameRef = useRef<number | null>(null);
   const t = translations[language];
+
+  const stopLiveNavigation = useCallback(() => {
+    if (animFrameRef.current !== null) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+    setIsNavigating(false);
+    setLivePosition(null);
+    setNavProgress(0);
+    setHasArrived(false);
+  }, []);
 
   useEffect(() => {
     return () => {
       if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (animFrameRef.current !== null) cancelAnimationFrame(animFrameRef.current);
     };
   }, []);
 
@@ -43,7 +64,11 @@ export default function HomePage() {
     return findShortestPath(startLocation, destination, language);
   }, [startLocation, destination, language]);
 
-  // Update Navi message cleanly whenever a valid route is computed
+  // Reset live dot animation whenever route changes
+  useEffect(() => {
+    stopLiveNavigation();
+  }, [startLocation, destination, stopLiveNavigation]);
+
   useEffect(() => {
     if (!startLocation || !destination || !navigationResult) return;
     if (startLocation === destination) {
@@ -57,6 +82,87 @@ export default function HomePage() {
       );
     }
   }, [startLocation, destination, navigationResult, language]);
+
+  const handleStartNavigation = useCallback(() => {
+    if (!navigationResult || navigationResult.path.length < 2) return;
+
+    if (animFrameRef.current !== null) {
+      cancelAnimationFrame(animFrameRef.current);
+    }
+
+    const points = navigationResult.path
+      .map((id) => GRAPH_NODES[id])
+      .filter(Boolean);
+
+    if (points.length < 2) return;
+
+    // Precompute cumulative pixel lengths for smooth constant-speed movement
+    const segments: {
+      ax: number;
+      ay: number;
+      bx: number;
+      by: number;
+      startDist: number;
+      endDist: number;
+    }[] = [];
+    let totalLen = 0;
+
+    for (let i = 0; i < points.length - 1; i++) {
+      const len = Math.hypot(
+        points[i + 1].x - points[i].x,
+        points[i + 1].y - points[i].y
+      );
+      segments.push({
+        ax: points[i].x,
+        ay: points[i].y,
+        bx: points[i + 1].x,
+        by: points[i + 1].y,
+        startDist: totalLen,
+        endDist: totalLen + len,
+      });
+      totalLen += len;
+    }
+
+    if (totalLen <= 0) return;
+
+    const durationMs = Math.max(3500, Math.min(8500, totalLen * 9));
+    let startTime: number | null = null;
+
+    setIsNavigating(true);
+    setHasArrived(false);
+    setNavProgress(0);
+    setLivePosition({ x: points[0].x, y: points[0].y });
+
+    const step = (timestamp: number) => {
+      if (startTime === null) startTime = timestamp;
+      const elapsed = timestamp - startTime;
+      const progress = Math.min(1, elapsed / durationMs);
+      const targetDist = progress * totalLen;
+
+      const seg =
+        segments.find((s) => targetDist <= s.endDist) ??
+        segments[segments.length - 1];
+      const segLen = seg.endDist - seg.startDist || 1;
+      const localT = Math.min(1, Math.max(0, (targetDist - seg.startDist) / segLen));
+
+      setLivePosition({
+        x: seg.ax + (seg.bx - seg.ax) * localT,
+        y: seg.ay + (seg.by - seg.ay) * localT,
+      });
+      setNavProgress(progress);
+
+      if (progress < 1) {
+        animFrameRef.current = requestAnimationFrame(step);
+      } else {
+        animFrameRef.current = null;
+        setIsNavigating(false);
+        setHasArrived(true);
+        setNaviMessage(translations[language].navArrivedLabel);
+      }
+    };
+
+    animFrameRef.current = requestAnimationFrame(step);
+  }, [navigationResult, language]);
 
   const handleScanQr = () => {
     if (isScanningQr) return;
@@ -78,9 +184,14 @@ export default function HomePage() {
     }, 2000);
   };
 
-  const handleSelectDestination = (roomId: RoomId) => {
-    setDestination(roomId);
-  };
+  // When searching, tapping a room, or asking Navi AI, auto-default start to Entrance if unset
+  const handleSelectDestination = useCallback(
+    (roomId: RoomId) => {
+      setStartLocation((prevStart) => prevStart ?? 'entrance');
+      setDestination(roomId);
+    },
+    []
+  );
 
   const handleSwap = () => {
     if (!startLocation && !destination) return;
@@ -93,6 +204,7 @@ export default function HomePage() {
   const handleReset = () => {
     if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    stopLiveNavigation();
     setIsScanningQr(false);
     setQrSuccessBanner(false);
     setStartLocation(null);
@@ -100,8 +212,8 @@ export default function HomePage() {
     setNaviMessage(null);
   };
 
-  const handleToggleLanguage = () => {
-    const nextLang: Language = language === 'en' ? 'kn' : 'en';
+  const handleSetLanguage = (nextLang: Language) => {
+    if (nextLang === language) return;
     setLanguage(nextLang);
     setNaviMessage(translations[nextLang].naviTipLanguage);
   };
@@ -131,15 +243,36 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Language Toggle: English / Kannada */}
-            <button
-              type="button"
-              onClick={handleToggleLanguage}
-              className="inline-flex items-center gap-1.5 rounded-xl border-2 border-blue-200 bg-blue-50 px-3 py-2 text-xs sm:text-sm font-bold text-blue-800 shadow-xs transition hover:bg-blue-100 active:scale-95"
+            {/* Top-right EN / ಕನ್ನಡ Language Toggle */}
+            <div
+              role="group"
+              aria-label="Language toggle EN / ಕನ್ನಡ"
+              className="inline-flex items-center rounded-xl border-2 border-blue-200 bg-blue-50 p-0.5 shadow-xs"
             >
-              <Languages className="h-4 w-4 text-blue-600" />
-              <span>{t.langToggleLabel}</span>
-            </button>
+              <Languages className="ml-2 mr-1 hidden h-4 w-4 text-blue-600 sm:block" />
+              <button
+                type="button"
+                onClick={() => handleSetLanguage('en')}
+                className={`rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-extrabold transition ${
+                  language === 'en'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-blue-800 hover:bg-blue-100'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSetLanguage('kn')}
+                className={`rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-extrabold transition ${
+                  language === 'kn'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-blue-800 hover:bg-blue-100'
+                }`}
+              >
+                ಕನ್ನಡ
+              </button>
+            </div>
 
             {/* Reset Button */}
             <button
@@ -174,10 +307,9 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Top Control Card: Big QR Scan + Search + Start/Dest Selectors + Swap */}
+        {/* Top Control Card */}
         <section className="rounded-3xl border border-blue-100 bg-white p-4 sm:p-5 shadow-lg shadow-blue-900/5">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-center">
-            {/* Big QR Scan Button */}
             <div className="lg:col-span-4">
               <button
                 type="button"
@@ -190,7 +322,6 @@ export default function HomePage() {
               </button>
             </div>
 
-            {/* Search Bar + Voice Input */}
             <div className="lg:col-span-8">
               <SearchBar
                 language={language}
@@ -202,7 +333,6 @@ export default function HomePage() {
 
           {/* Start / Swap / Destination Row */}
           <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-11 md:items-end">
-            {/* Start Location Dropdown */}
             <div className="md:col-span-4">
               <label
                 htmlFor="start-select"
@@ -228,7 +358,6 @@ export default function HomePage() {
               </select>
             </div>
 
-            {/* Swap Start/Destination Button */}
             <div className="flex items-center justify-center md:col-span-1">
               <button
                 type="button"
@@ -243,7 +372,6 @@ export default function HomePage() {
               </button>
             </div>
 
-            {/* Destination Dropdown */}
             <div className="md:col-span-4">
               <label
                 htmlFor="dest-select"
@@ -269,7 +397,6 @@ export default function HomePage() {
               </select>
             </div>
 
-            {/* Reset Action Button */}
             <div className="md:col-span-2">
               <button
                 type="button"
@@ -282,7 +409,7 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Quick-Tap Chips for All 10 Ground Floor Rooms */}
+          {/* Quick-Tap Chips for All Rooms */}
           <div className="mt-4 border-t border-slate-100 pt-3">
             <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-400">
               {t.quickRoomsLabel}
@@ -320,6 +447,8 @@ export default function HomePage() {
               destination={destination}
               path={navigationResult?.path ?? []}
               language={language}
+              livePosition={livePosition}
+              isNavigating={isNavigating}
               onSelectRoom={handleSelectDestination}
             />
           </div>
@@ -330,20 +459,26 @@ export default function HomePage() {
               hasStart={Boolean(startLocation)}
               hasDestination={Boolean(destination)}
               language={language}
+              isNavigating={isNavigating}
+              navProgress={navProgress}
+              hasArrived={hasArrived}
+              onStartNavigation={handleStartNavigation}
+              onStopNavigation={stopLiveNavigation}
               onScanQrPrompt={handleScanQr}
             />
           </div>
         </section>
       </main>
 
-      {/* Friendly Guide Character "Navi" */}
+      {/* Talking AI Guide "Navi" */}
       <GuideCharacter
         language={language}
+        startLocation={startLocation}
         customMessage={naviMessage}
-        onClearCustomMessage={() => setNaviMessage(null)}
+        onNavigateToRoom={handleSelectDestination}
       />
 
-      {/* QR Scan Simulation Modal (2-second animation) */}
+      {/* QR Scan Simulation Modal */}
       {isScanningQr && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
@@ -354,12 +489,10 @@ export default function HomePage() {
           <div className="w-full max-w-sm rounded-3xl border border-blue-100 bg-white p-6 text-center shadow-2xl">
             <div className="mx-auto mb-4 inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
               <ScanLine className="h-4 w-4 animate-pulse" />
-              <span>CSE Block • Ground Floor</span>
+              <span>CSE Block • Checkpoint</span>
             </div>
 
-            {/* Simulated QR Scanner Frame */}
             <div className="relative mx-auto mb-5 flex h-52 w-52 items-center justify-center overflow-hidden rounded-2xl border-4 border-blue-600 bg-slate-950 p-5">
-              {/* Mock QR Matrix Pattern */}
               <svg viewBox="0 0 100 100" className="h-full w-full text-white">
                 <rect x="6" y="6" width="26" height="26" rx="3" fill="none" stroke="currentColor" strokeWidth="5" />
                 <rect x="13" y="13" width="12" height="12" fill="currentColor" />
@@ -378,7 +511,6 @@ export default function HomePage() {
                 <rect x="82" y="80" width="10" height="10" fill="currentColor" />
               </svg>
 
-              {/* Animated Laser Scan Line */}
               <div className="animate-qr-scan absolute left-2 right-2 h-1 rounded-full bg-cyan-400 shadow-[0_0_12px_3px_rgba(34,211,238,0.85)]" />
             </div>
 
