@@ -1,0 +1,109 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #f0f6ff;
+    color: #0f172a;
+    font-family: 'Segoe UI', 'Nirmala UI', 'Noto Sans Kannada', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+}
+
+@keyframes dashFlow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+@keyframes pulseRing {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+@keyframes qrScanLine {
+  0% {
+    top: 10%;
+  }
+  50% {
+    top: 86%;
+  }
+  100% {
+    top: 10%;
+  }
+}
+
+@keyframes naviFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes naviWave {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-16deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+  75% {
+    transform: rotate(-12deg);
+  }
+}
+
+@keyframes naviBlink {
+  0%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+
+.animate-dash-flow {
+  animation: dashFlow 0.9s linear infinite;
+}
+
+.animate-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulseRing 1.8s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+}
+
+.animate-qr-scan {
+  animation: qrScanLine 1.4s ease-in-out infinite;
+}
+
+.animate-navi-float {
+  animation: naviFloat 3s ease-in-out infinite;
+}
+
+.animate-navi-wave {
+  transform-box: fill-box;
+  transform-origin: 85% 80%;
+  animation: naviWave 2.4s ease-in-out infinite;
+}
+
+.animate-navi-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: naviBlink 4s ease-in-out infinite;
+}
